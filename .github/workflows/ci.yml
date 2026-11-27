@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests
+
+      - name: Run CLI smoke test
+        run: |
+          payload_file="$RUNNER_TEMP/pyyamlcage-smoke.yaml"
+          printf 'service: api\nreplicas: 3\nenabled: true\n' > "$payload_file"
+          PYTHONPATH=src python3 -m pyyamlcage check "$payload_file" --json
+          PYTHONPATH=src python3 -m pyyamlcage to-json "$payload_file"
+          set +e
+          printf 'a: 1\na: 2\n' | PYTHONPATH=src python3 -m pyyamlcage check - --json
+          status=$?
+          set -e
+          test "$status" -eq 1
+
+      - name: Build isolated distributions
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install build
+          python3 -m build
+
+      - name: Inspect distributions
+        run: python3 scripts/check_dist.py

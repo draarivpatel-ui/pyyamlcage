@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyyamlcage"
+version = "1.0.0"
+description = "Zero-dependency strict YAML 1.2 Core Schema security parser, pre-parse auditor, safe serializer, and CLI"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [{ name = "draarivpatel-ui contributors" }]
+keywords = [
+    "yaml",
+    "yaml-1-2",
+    "security",
+    "safe-load",
+    "billion-laughs",
+    "deserialization",
+    "configuration",
+    "audit",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.scripts]
+pyyamlcage = "pyyamlcage.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/draarivpatel-ui/pyyamlcage"
+Repository = "https://github.com/draarivpatel-ui/pyyamlcage"
+Issues = "https://github.com/draarivpatel-ui/pyyamlcage/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["pyyamlcage*"]
+exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+pyyamlcage = ["py.typed"]

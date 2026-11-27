@@ -1,0 +1,9 @@
+include README.md
+include LICENSE
+include SECURITY.md
+include CONTRIBUTING.md
+recursive-include src/pyyamlcage py.typed
+prune tests
+prune docs
+prune .github
+global-exclude __pycache__ *.py[cod]
