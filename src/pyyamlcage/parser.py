@@ -6,7 +6,15 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._unicode import combine_surrogate_pair, is_high_surrogate, is_low_surrogate, utf8_byte_length
+from ._unicode import (
+    combine_surrogate_pair,
+    is_bidi_control,
+    is_high_surrogate,
+    is_low_surrogate,
+    is_unicode_noncharacter,
+    is_yaml_control_character,
+    utf8_byte_length,
+)
 from .errors import (
     AuditResult,
     Finding,
@@ -35,6 +43,7 @@ _TAG_INT_RE = re.compile(r"^[+-]?(?:0x[0-9a-fA-F]+|0o[0-7]+|[0-9]+)$")
 _BLOCK_SCALAR_HEADER_RE = re.compile(r"^[|>](?:[+-]|[1-9]|[+-][1-9]|[1-9][+-])?$")
 _ANCHOR_CHAR_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_BIDI_CHAR_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 YAML11_AMBIGUOUS_WORDS = frozenset((
@@ -181,9 +190,17 @@ def _validate_characters(text: str) -> None:
             "line": line,
             "column": column,
         })
+    bidi = _BIDI_CHAR_RE.search(text)
+    if bidi is not None:
+        line, column = _position_at(text, bidi.start())
+        raise YamlCageError(_ERROR["CONTROL_CHARACTER"], "input contains a bidirectional formatting control", {
+            "position": bidi.start(),
+            "line": line,
+            "column": column,
+        })
     for index, ch in enumerate(text):
         codepoint = ord(ch)
-        if 0xFDD0 <= codepoint <= 0xFDEF or (codepoint & 0xFFFE) == 0xFFFE:
+        if is_unicode_noncharacter(codepoint):
             line, column = _position_at(text, index)
             raise YamlCageError(_ERROR["INVALID_INPUT"], "input contains a Unicode noncharacter", {
                 "position": index,
@@ -199,27 +216,33 @@ def _is_bytes_input(value: Any) -> bool:
 def _bytes_length(value: Any) -> int:
     if isinstance(value, memoryview):
         return value.nbytes
-    return len(value)
+    return memoryview(value).nbytes
 
 
 def _copy_bytes_input(value: Any) -> bytes:
-    if isinstance(value, bytes):
+    if type(value) is bytes:
         return value
     if isinstance(value, memoryview):
         return value.tobytes()
-    return bytes(value)
+    return memoryview(value).tobytes()
 
 
 def _decode_yaml_bytes(input_value: Any, options: Dict[str, Any]) -> str:
     if not _is_bytes_input(input_value):
         raise YamlCageError(_ERROR["INVALID_INPUT"], "input must be a string or a bytes-like object", {"key": "input"})
-    initial_length = _bytes_length(input_value)
+    try:
+        initial_length = _bytes_length(input_value)
+    except (TypeError, ValueError):
+        raise YamlCageError(_ERROR["INVALID_INPUT"], "bytes-like input is released or not readable", {"key": "input"})
     if initial_length > options["max_bytes"]:
         raise YamlCageError(_ERROR["MAX_BYTES"], "YAML byte size limit exceeded", {
             "limit": options["max_bytes"],
             "actual": initial_length,
         })
-    data = _copy_bytes_input(input_value)
+    try:
+        data = _copy_bytes_input(input_value)
+    except (TypeError, ValueError):
+        raise YamlCageError(_ERROR["INVALID_INPUT"], "bytes-like input is released or not readable", {"key": "input"})
     if len(data) > options["max_bytes"]:
         raise YamlCageError(_ERROR["MAX_BYTES"], "YAML byte size limit exceeded", {
             "limit": options["max_bytes"],
@@ -523,6 +546,19 @@ def _codepoint_from_hex(hex_text: str, expected_length: int, line: Optional[int]
     return int(hex_text, 16)
 
 
+def _validate_decoded_codepoint(codepoint: int, line: Optional[int], column: Optional[int]) -> None:
+    if is_yaml_control_character(codepoint) or is_bidi_control(codepoint):
+        raise YamlCageError(_ERROR["CONTROL_CHARACTER"], "escaped scalar contains a forbidden control or bidirectional formatting character", {
+            "line": line,
+            "column": column,
+        })
+    if is_unicode_noncharacter(codepoint):
+        raise YamlCageError(_ERROR["INVALID_INPUT"], "escaped scalar contains a Unicode noncharacter", {
+            "line": line,
+            "column": column,
+        })
+
+
 def _decode_double_quoted(token: str, line: Optional[int], column: Optional[int]) -> str:
     if len(token) < 2 or not token.startswith('"') or not token.endswith('"'):
         _syntax_error("unterminated double-quoted scalar", line, column)
@@ -534,7 +570,9 @@ def _decode_double_quoted(token: str, line: Optional[int], column: Optional[int]
         nonlocal pending_high
         if pending_high is not None:
             if is_low_surrogate(codepoint):
-                output.append(chr(combine_surrogate_pair(pending_high, codepoint)))
+                combined = combine_surrogate_pair(pending_high, codepoint)
+                _validate_decoded_codepoint(combined, line, column)
+                output.append(chr(combined))
                 pending_high = None
                 return
             raise YamlCageError(_ERROR["LONE_SURROGATE"], "scalar contains a high surrogate without a following low surrogate", {
@@ -549,6 +587,7 @@ def _decode_double_quoted(token: str, line: Optional[int], column: Optional[int]
                 "line": line,
                 "column": column,
             })
+        _validate_decoded_codepoint(codepoint, line, column)
         output.append(chr(codepoint))
 
     simple_escapes = {
@@ -704,23 +743,16 @@ def _resolve_plain_scalar(raw: str, ctx: _Context, line: Optional[int], column: 
         return True
     if raw in ("false", "False", "FALSE"):
         return False
-    if raw in ("NaN", "nan", "NAN"):
-        if not ctx.options["allow_non_finite"]:
-            raise YamlCageError(_ERROR["NON_FINITE_NUMBER"], "non-finite YAML numbers are forbidden", {
-                "line": line,
-                "column": column,
-                "actual": raw,
-            })
-        return float("nan")
     lowered = raw.lower()
-    if lowered in (".nan", ".inf", "-.inf", "+.inf"):
+    unsigned_nonfinite = lowered.lstrip("+-")
+    if unsigned_nonfinite in ("nan", "inf", "infinity", ".nan", ".inf"):
         if not ctx.options["allow_non_finite"]:
             raise YamlCageError(_ERROR["NON_FINITE_NUMBER"], "non-finite YAML numbers are forbidden", {
                 "line": line,
                 "column": column,
                 "actual": raw,
             })
-        if lowered == ".nan":
+        if unsigned_nonfinite in ("nan", ".nan"):
             return float("nan")
         return float("-inf") if raw.startswith("-") else float("inf")
     if _HEX_RE.match(raw):
@@ -830,14 +862,16 @@ def _parse_tagged_scalar(tag: str, value: Any, ctx: _Context, line: Optional[int
                     "limit": MAX_SAFE_INTEGER,
                 })
             return numeric_value
-        if isinstance(value, str) and value.lower() in (".nan", ".inf", "-.inf", "+.inf"):
+        lowered_nonfinite = value.lower() if isinstance(value, str) else ""
+        unsigned_nonfinite = lowered_nonfinite.lstrip("+-")
+        if isinstance(value, str) and unsigned_nonfinite in ("nan", "inf", "infinity", ".nan", ".inf"):
             if not ctx.options["allow_non_finite"]:
                 raise YamlCageError(_ERROR["NON_FINITE_NUMBER"], "non-finite YAML numbers are forbidden", {
                     "line": line,
                     "column": column,
                     "actual": value,
                 })
-            if value.lower() == ".nan":
+            if unsigned_nonfinite in ("nan", ".nan"):
                 return float("nan")
             return float("-inf") if value.startswith("-") else float("inf")
         if isinstance(value, str) and _FLOAT_RE.match(value):
@@ -1172,6 +1206,15 @@ def _finalize_mapping_frame(frame: Any, ctx: _Context, line: Optional[int], colu
                 })
             for key, value in entry.items():
                 if key not in frame.explicit_keys and key not in merged_keys:
+                    prospective_total = len(frame.object) + len(merged_keys) + 1
+                    if prospective_total > ctx.options["max_keys"]:
+                        raise YamlCageError(_ERROR["MAX_KEYS"], "mapping key count limit exceeded", {
+                            "line": line,
+                            "column": column,
+                            "key": key,
+                            "limit": ctx.options["max_keys"],
+                            "actual": prospective_total,
+                        })
                     merged_keys.add(key)
                     merged[key] = value
     output = {}
@@ -1441,7 +1484,7 @@ def _parse_block_scalar(cursor: _LineCursor, parent_indent: int, header: Dict[st
         return ""
     linear = "\n".join(row["text"] for row in rows) + "\n"
     if header["style"] == ">":
-        folded = ""
+        folded_parts = []
         pending_blank = 0
         previous_more_indented = False
         first = True
@@ -1450,19 +1493,22 @@ def _parse_block_scalar(cursor: _LineCursor, parent_indent: int, header: Dict[st
                 pending_blank += 1
                 continue
             if first:
-                folded = row["text"]
+                folded_parts.append(row["text"])
                 first = False
             elif pending_blank > 0:
-                folded += "\n" * (pending_blank + 1) + row["text"]
+                folded_parts.append("\n" * (pending_blank + 1))
+                folded_parts.append(row["text"])
             elif previous_more_indented or row["more_indented"]:
-                folded += "\n" + row["text"]
+                folded_parts.append("\n")
+                folded_parts.append(row["text"])
             else:
-                folded += " " + row["text"]
+                folded_parts.append(" ")
+                folded_parts.append(row["text"])
             pending_blank = 0
             previous_more_indented = row["more_indented"]
         if pending_blank > 0:
-            folded += "\n" * pending_blank
-        linear = folded + "\n"
+            folded_parts.append("\n" * pending_blank)
+        linear = "".join(folded_parts) + "\n"
     output = linear
     if header["chomping"] == "strip":
         output = re.sub(r"\n+$", "", output)
@@ -2025,7 +2071,10 @@ def _audit_byte_size(input_value: Any) -> int:
         except UnicodeEncodeError:
             return len(input_value)
     if _is_bytes_input(input_value):
-        return _bytes_length(input_value)
+        try:
+            return _bytes_length(input_value)
+        except (TypeError, ValueError):
+            return 0
     return 0
 
 

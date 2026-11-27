@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Tuple
 
 
 YAMLCAGE_ERROR_CODES = MappingProxyType({
@@ -95,8 +94,7 @@ class YamlCageError(ValueError):
         return output
 
 
-@dataclass(frozen=True)
-class Finding:
+class Finding(NamedTuple):
     """One structured audit finding."""
 
     code: str
@@ -128,8 +126,7 @@ class Finding:
         return output
 
 
-@dataclass(frozen=True)
-class YamlStats:
+class YamlStats(NamedTuple):
     """Resource and policy counters observed while auditing a stream."""
 
     bytes: int = 0
@@ -154,8 +151,7 @@ class YamlStats:
         }
 
 
-@dataclass(frozen=True)
-class AuditResult:
+class AuditResult(NamedTuple):
     """Frozen structured result returned by audit_yaml."""
 
     safe: bool

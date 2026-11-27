@@ -41,6 +41,10 @@ def main() -> int:
         fail("py.typed missing from sdist")
     if not any(name.endswith("README.md") for name in sdist_names):
         fail("README.md missing from sdist")
+    if not any(name.endswith("tests/test_parser_core.py") for name in sdist_names):
+        fail("test suite missing from sdist")
+    if any("/tests/" in name and "__pycache__" in name for name in sdist_names):
+        fail("sdist contains bytecode caches inside tests")
     if any("__pycache__" in name or name.endswith((".pyc", ".pyo")) for name in sdist_names):
         fail("sdist contains bytecode cache files")
     print("distribution check passed")

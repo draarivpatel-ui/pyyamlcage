@@ -40,6 +40,8 @@ def printable_console_text(value: Any) -> str:
             or unit == 0x7F
             or 0x80 <= unit <= 0x9F
             or unit in (0x2028, 0x2029)
+            or unit == 0x061C
+            or unit in (0x200E, 0x200F)
             or 0x202A <= unit <= 0x202E
             or 0x2066 <= unit <= 0x2069
         ):
@@ -56,6 +58,8 @@ def write_stderr_line(message: str) -> None:
 def parse_positive_integer(value: str, flag: str) -> int:
     if not value or any(character < "0" or character > "9" for character in value):
         raise CliIoError(flag + " requires a non-negative integer")
+    if len(value) > 10:
+        raise CliIoError(flag + " is outside the supported integer range")
     number = int(value)
     if number > 4294967295:
         raise CliIoError(flag + " is outside the supported integer range")
@@ -150,17 +154,16 @@ def parse_arguments(argv: List[str]) -> Dict[str, Any]:
 def read_stream(fd: int, maximum_bytes: int) -> bytes:
     chunks = []
     total = 0
-    while True:
+    read_limit = maximum_bytes + 1
+    while total < read_limit:
         try:
-            chunk = os.read(fd, 65536)
+            chunk = os.read(fd, min(65536, read_limit - total))
         except OSError as error:
             raise CliIoError("failed to read input: " + str(error.strerror))
         if not chunk:
             break
         chunks.append(chunk)
         total += len(chunk)
-        if total > maximum_bytes:
-            break
     return b"".join(chunks)
 
 

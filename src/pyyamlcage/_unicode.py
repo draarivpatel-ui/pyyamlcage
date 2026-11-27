@@ -32,3 +32,23 @@ def has_lone_surrogate(value: str) -> bool:
 
 def combine_surrogate_pair(high: int, low: int) -> int:
     return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+
+
+def is_yaml_control_character(unit: int) -> bool:
+    return (
+        (unit < 0x20 and unit not in (0x09, 0x0A, 0x0D))
+        or 0x7F <= unit <= 0x9F
+    )
+
+
+def is_bidi_control(unit: int) -> bool:
+    return (
+        unit == 0x061C
+        or unit in (0x200E, 0x200F)
+        or 0x202A <= unit <= 0x202E
+        or 0x2066 <= unit <= 0x2069
+    )
+
+
+def is_unicode_noncharacter(unit: int) -> bool:
+    return 0xFDD0 <= unit <= 0xFDEF or (unit & 0xFFFE) == 0xFFFE

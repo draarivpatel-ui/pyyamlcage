@@ -4,25 +4,30 @@ from __future__ import annotations
 
 from types import MappingProxyType
 from typing import Any, Dict, Optional
+from weakref import WeakKeyDictionary
 
 from .options import merge_options, normalize_options, options_from_arguments
 from .parser import audit_yaml, parse_safe_yaml, parse_safe_yaml_bytes, parse_safe_yaml_documents
 from .serializer import stringify_safe_yaml
 
 
+_CAGE_OPTIONS = WeakKeyDictionary()
+
+
 class YamlCage:
     """A configured strict YAML parser, auditor, and serializer."""
 
-    __slots__ = ("options", "_frozen")
+    __slots__ = ("__weakref__",)
 
     def __init__(self, options: Optional[Dict[str, Any]] = None) -> None:
-        object.__setattr__(self, "options", MappingProxyType(normalize_options(options)))
-        object.__setattr__(self, "_frozen", True)
+        _CAGE_OPTIONS[self] = MappingProxyType(normalize_options(options))
+
+    @property
+    def options(self) -> Any:
+        return _CAGE_OPTIONS[self]
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if getattr(self, "_frozen", False):
-            raise AttributeError("YamlCage instances are immutable")
-        object.__setattr__(self, name, value)
+        raise AttributeError("YamlCage instances are immutable")
 
     def _merge(self, overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return merge_options(self.options, overrides)

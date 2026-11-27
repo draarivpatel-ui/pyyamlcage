@@ -11,6 +11,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def git_tracked_files():
+    if not (ROOT / ".git").exists():
+        return None
+    result = subprocess.run(["git", "ls-files", "-z"], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    names = [os.fsdecode(part) for part in result.stdout.split(b"\0") if part]
+    return names or None
+
+
+def hygiene_file_list():
+    tracked = git_tracked_files()
+    if tracked is not None:
+        return tracked
+    files = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
+            continue
+        relative = path.relative_to(ROOT).as_posix()
+        if relative.startswith(("dist/", "build/")) or ".egg-info/" in relative:
+            continue
+        files.append(relative)
+    return files
+
+
 class TestRepositoryHygiene(unittest.TestCase):
     def read(self, relative):
         return (ROOT / relative).read_text(encoding="utf-8")
@@ -90,8 +113,8 @@ class TestRepositoryHygiene(unittest.TestCase):
                 continue
             self.assertNotIn("Co-Authored-" + "By:", text, str(path))
 
-    def test_no_pycache_files_in_tree(self):
-        offenders = [str(path) for path in ROOT.rglob("*") if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo")]
+    def test_no_tracked_bytecode_files(self):
+        offenders = [name for name in hygiene_file_list() if "__pycache__" in name or name.endswith((".pyc", ".pyo"))]
         self.assertEqual(offenders, [])
 
     def test_gitignore_excludes_build_outputs(self):
@@ -123,8 +146,7 @@ class TestRepositoryHygiene(unittest.TestCase):
         git_dir = ROOT / ".git"
         if not git_dir.exists():
             self.skipTest("git repository not initialized yet")
-        result = subprocess.run(["git", "ls-files"], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-        files = result.stdout.decode("utf-8").splitlines()
+        files = git_tracked_files()
         self.assertTrue(files)
         self.assertFalse(any("__pycache__" in name or name.endswith((".pyc", ".pyo")) for name in files))
         self.assertFalse(any(name.startswith(("dist/", "build/")) or ".egg-info/" in name for name in files))

@@ -150,8 +150,7 @@ for index, (source, expected) in enumerate(single_cases):
 
 double_cases = [
     ("\\n", "\n"), ("\\t", "\t"), ("\\r", "\r"), ("\\\\", "\\"), ("\\\"", "\""),
-    ("\\0", "\0"), ("\\a", "\x07"), ("\\b", "\b"), ("\\f", "\f"), ("\\v", "\v"),
-    ("\\e", "\x1b"), ("\\s", " "), ("\\x41", "A"), ("\\u0041", "A"), ("\\U00000041", "A"),
+    ("\\s", " "), ("\\x41", "A"), ("\\u0041", "A"), ("\\U00000041", "A"),
 ]
 for index, (escape, expected) in enumerate(double_cases):
     setattr(TestScalars, "test_double_escape_%02d" % index, _value_test('"' + escape + '"', expected))

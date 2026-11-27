@@ -55,7 +55,7 @@ to several independent attack classes:
   bytes all have explicit limits.
 - **Encoding confusion.** Byte input is decoded as strict UTF-8. UTF-16 and
   UTF-32 byte order marks are rejected. UTF-8 byte order marks are rejected by
-  default. Lone UTF-16 surrogates and raw control bytes are rejected.
+  default. Lone UTF-16 surrogates, bidirectional formatting controls, Unicode noncharacters and dangerous control characters are rejected whether they appear raw or through double-quoted escape sequences. Newline, tab and carriage-return escapes remain supported.
 
 ## Install
 
@@ -121,7 +121,7 @@ YAML 1.2:
 - Multiline flow collections
 - Single-quoted strings with `''` escaping
 - Double-quoted strings with `\n`, `\t`, `\r`, `\\`, `\"`, `\xXX`, `\uXXXX`
-  and `\UXXXXXXXX`, plus the common YAML single-character escapes
+  and `\UXXXXXXXX`, plus safe YAML single-character escapes. Escape forms cannot smuggle null bytes, terminal controls, bidirectional formatting controls or Unicode noncharacters into decoded strings
 - Literal block scalars `|`, `|-`, `|+`
 - Folded block scalars `>`, `>-`, `>+`
 - Indentation indicators on block scalars
@@ -177,6 +177,7 @@ Numbers are strict:
 - Decimal floats such as `1.5`, `.5`, `1.` and `1e3`
 - `010` is decimal ten, never legacy octal eight
 - `.nan`, `.inf` and `-.inf` are rejected unless `allow_non_finite` is enabled
+- Bare NaN and infinity spellings such as `NaN`, `Infinity`, `Inf` and `-Inf` are also rejected unless `allow_non_finite` is enabled
 - Overflowing nonzero literals such as `1e400` are rejected
 - Nonzero literals that underflow to zero, such as `1e-400`, are rejected
 - Integers outside the IEEE-754 safe integer range are rejected when
@@ -224,7 +225,7 @@ if not report.safe:
         print(finding.code, finding.line, finding.message)
 ```
 
-The result uses frozen dataclasses. A warning does not make the report unsafe.
+The result uses immutable tuple-backed objects that resist `object.__setattr__` mutation. A warning does not make the report unsafe.
 An error finding does.
 
 ### `stringify_safe_yaml(value, options=None, **overrides)`
@@ -234,7 +235,7 @@ safe canonical YAML 1.2. Strings that downstream YAML 1.1 or YAML 1.2 parsers
 could reinterpret are always quoted. This includes `"yes"`, `"no"`, `"on"`,
 `"off"`, `"true"`, `"null"` and `"010"`. Cycles, non-finite numbers, lone
 surrogates, dangerous keys, non-string keys and unsupported objects are
-rejected. Output is capped by `max_output_bytes` in UTF-8 bytes.
+rejected. Literal `<<` mapping keys cannot be represented safely under the merge-key policy and are rejected. Strings and keys are length checked, number digits are capped, and collection depth, sequence length, key count and total node count use the same policy limits as the parser. Output is capped by `max_output_bytes` in UTF-8 bytes.
 
 ```python
 yaml_text = stringify_safe_yaml({"country": "NO", "enabled": True})
@@ -320,7 +321,7 @@ with `YAMLCAGE_INVALID_OPTIONS`.
 | `YAMLCAGE_NORWAY_AMBIGUITY_WARN` | YAML 1.1 boolean word remains a string |
 | `YAMLCAGE_UNSAFE_INTEGER` | Integer outside the IEEE-754 safe integer range |
 | `YAMLCAGE_BOM_REJECTED` | Unicode or UTF-8 byte order mark rejected |
-| `YAMLCAGE_CONTROL_CHARACTER` | Raw control character rejected |
+| `YAMLCAGE_CONTROL_CHARACTER` | Dangerous control or bidirectional formatting character rejected |
 | `YAMLCAGE_INVALID_INPUT` | API input type is invalid |
 | `YAMLCAGE_INVALID_OPTIONS` | Option mapping is invalid |
 | `YAMLCAGE_UNDEFINED_ALIAS` | Alias names an unknown anchor |

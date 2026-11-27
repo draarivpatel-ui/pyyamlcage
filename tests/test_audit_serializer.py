@@ -192,9 +192,9 @@ class TestSerializer(unittest.TestCase):
         value = {"text": "quote \" backslash \\ newline\n tab\t carriage\r"}
         self.assertEqual(self.roundtrip(value), value)
 
-    def test_control_character_escapes_roundtrip(self):
+    def test_dangerous_control_characters_rejected(self):
         value = {"text": "\x01\x07\x08\x0b\x0c\x1f\x7f"}
-        self.assertEqual(self.roundtrip(value), value)
+        assert_yamlcage_error(self, lambda: stringify_safe_yaml(value), "YAMLCAGE_CONTROL_CHARACTER")
 
     def test_unicode_roundtrip(self):
         value = {"text": "こんにちは 😀 é"}

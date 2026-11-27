@@ -3,7 +3,8 @@ include LICENSE
 include SECURITY.md
 include CONTRIBUTING.md
 recursive-include src/pyyamlcage py.typed
-prune tests
+recursive-include tests *.py
+include scripts/check_dist.py
 prune docs
 prune .github
 global-exclude __pycache__ *.py[cod]
