@@ -1,5 +1,7 @@
 # pyyamlcage
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/draarivpatel-ui/pyyamlcage/badge)](https://scorecard.dev/viewer/?uri=github.com/draarivpatel-ui/pyyamlcage)
+
 `pyyamlcage` is a production-grade, zero-dependency YAML security library for
 Python 3.9 through Python 3.13. It parses a strict YAML 1.2 Core Schema subset,
 audits hostile input before trusting it, serializes safe canonical YAML, and
